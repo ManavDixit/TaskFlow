@@ -1,13 +1,15 @@
-package com.taskflow.scheduler.service;
+package com.taskflow.jobs.service;
 
-import com.taskflow.scheduler.client.JobClient;
-import com.taskflow.scheduler.dto.ClaimJobResponse;
+
+import com.taskflow.jobs.entity.JobRun;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.ResourceAccessException;
+import org.springframework.transaction.TransactionException;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -15,9 +17,13 @@ import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 @RequiredArgsConstructor
+@ConditionalOnProperty(
+        name = "taskflow.scheduling.enabled",
+        havingValue = "true"
+)
 public class JobPollingService {
 
-    private final JobClient jobClient;
+    private final JobClaimService jobClaimService;
     private final TaskScheduler taskScheduler;
     private int consecutiveFailures = 0;
 
@@ -29,14 +35,14 @@ public class JobPollingService {
 
     public void pollJobs() {
         try {
-            Optional<ClaimJobResponse> optionalClaimJobResponse = jobClient.claimJob();
-            if (optionalClaimJobResponse.isPresent()) {
-                ClaimJobResponse claimJobResponse = optionalClaimJobResponse.get();
-                System.out.println(Instant.now() + " fetched " + claimJobResponse.jobId() + ":" + claimJobResponse.runId() + ":" + claimJobResponse.type());
+            Optional<JobRun> optionalClaimJobRun = jobClaimService.claimNextJob();
+            if (optionalClaimJobRun.isPresent()) {
+                JobRun jobRun = optionalClaimJobRun.get();
+                System.out.println(Instant.now() + " claimed " + jobRun.getId());
             }
             consecutiveFailures = 0;
-        } catch (ResourceAccessException e) {
-            System.out.println("Job service unavailable");
+        } catch (DataAccessException | TransactionException e) {
+            System.err.println("Job claiming failed: " + e.getClass().getSimpleName());
             consecutiveFailures = Math.min(6, consecutiveFailures + 1);
         } finally {
 
@@ -56,3 +62,5 @@ public class JobPollingService {
     }
 
 }
+
+
